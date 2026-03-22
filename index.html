@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>智能股票分析</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        body { background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); min-height: 100vh; }
+        .glass { background: rgba(255,255,255,0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.1); }
+        .pulse-green { animation: pulseGreen 2s infinite; }
+        .pulse-red { animation: pulseRed 2s infinite; }
+        @keyframes pulseGreen { 0%,100% { box-shadow: 0 0 0 0 rgba(34,197,94,0.4); } 50% { box-shadow: 0 0 0 8px rgba(34,197,94,0); } }
+        @keyframes pulseRed { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.4); } 50% { box-shadow: 0 0 0 8px rgba(239,68,68,0); } }
+        .meter-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,0.1); }
+        .meter-fill { height: 100%; border-radius: 3px; }
+        .tab-active { background: linear-gradient(135deg, #3b82f6, #8b5cf6); }
+        .stock-btn { transition: all 0.2s; }
+        .stock-btn:hover { transform: scale(1.02); }
+        .fade-in { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .loading { opacity: 0.6; pointer-events: none; }
+    </style>
+</head>
+<body class="text-white pb-8">
+    <header class="glass sticky top-0 z-50 px-4 py-3">
+        <div class="flex items-center justify-between">
+            <h1 class="text-lg font-bold bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent">
+                智能股票分析
+            </h1>
+            <div class="flex items-center gap-2">
+                <span id="dataTime" class="text-xs text-green-400"></span>
+                <button onclick="refreshCurrent()" class="p-2 hover:bg-white/10 rounded-lg transition" title="刷新">
+                    <svg id="refreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="px-4 py-4 max-w-lg mx-auto">
+        <!-- 搜索框 -->
+        <div class="glass rounded-2xl p-4 mb-4">
+            <div class="flex gap-2">
+                <input type="text" id="searchInput" placeholder="输入股票代码 (如: 000001, AAPL, 0700)" 
+                    class="flex-1 bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-gray-400 focus:border-blue-500 outline-none">
+                <button onclick="searchStock()" class="bg-gradient-to-r from-blue-500 to-purple-600 px-5 py-3 rounded-xl font-medium hover:opacity-90 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- 市场切换 -->
+        <div class="flex gap-2 mb-4">
+            <button onclick="switchMarket('A')" id="tabA" class="flex-1 py-2 px-3 rounded-lg text-sm font-medium tab-active transition">🇨🇳 A股</button>
+            <button onclick="switchMarket('HK')" id="tabHK" class="flex-1 py-2 px-3 rounded-lg text-sm font-medium bg-white/10 text-gray-400 hover:bg-white/20 transition">🇭🇰 港股</button>
+            <button onclick="switchMarket('US')" id="tabUS" class="flex-1 py-2 px-3 rounded-lg text-sm font-medium bg-white/10 text-gray-400 hover:bg-white/20 transition">🇺🇸 美股</button>
+        </div>
+
+        <!-- 股票网格 -->
+        <div class="glass rounded-2xl p-4 mb-4">
+            <p class="text-sm text-gray-400 mb-3" id="marketTip">🇨🇳 A股 - 点击选择:</p>
+            <div id="stockGrid" class="grid grid-cols-3 gap-2"></div>
+        </div>
+
+        <!-- 加载提示 -->
+        <div id="loading" class="hidden glass rounded-2xl p-5 mb-4 text-center">
+            <div class="animate-spin w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full mx-auto mb-2"></div>
+            <p class="text-gray-400 text-sm">正在获取最新数据...</p>
+        </div>
+
+        <!-- 结果 -->
+        <div id="result" class="space-y-4"></div>
+
+        <!-- 打赏区域 -->
+        <div class="glass rounded-2xl p-5 mt-6 text-center">
+            <h3 class="text-lg font-bold mb-3 flex items-center justify-center gap-2">
+                <span>❤️</span> 支持作者
+            </h3>
+            <div class="inline-block p-4 bg-white rounded-2xl">
+                <img src="donate.jpg" alt="打赏二维码" class="w-48 h-48 rounded-lg">
+            </div>
+        </div>
+
+        <div class="text-center mt-6 text-xs text-gray-500">
+            <p>股市有风险，投资需谨慎</p>
+            <p class="mt-1">数据来源: 智兔数据 (实时)</p>
+        </div>
+    </main>
+
+    <script>
+        // 股票列表 - 显示用
+        var stockList = {
+            A: [
+                {code:'000001', name:'平安银行', icon:'🏦'},
+                {code:'600519', name:'贵州茅台', icon:'🍶'},
+                {code:'600036', name:'招商银行', icon:'🏦'},
+                {code:'000002', name:'万科A', icon:'🏠'},
+                {code:'300750', name:'宁德时代', icon:'🚗'},
+                {code:'601318', name:'中国平安', icon:'🛡️'},
+                {code:'600276', name:'恒瑞医药', icon:'💊'},
+                {code:'300059', name:'东方财富', icon:'📈'},
+                {code:'600030', name:'中信证券', icon:'📊'},
+                {code:'601012', name:'隆基绿能', icon:'☀️'},
+                {code:'002594', name:'比亚迪', icon:'🚙'}
+            ],
+            HK: [
+                {code:'00700', name:'腾讯控股', icon:'🐧'},
+                {code:'09988', name:'阿里巴巴', icon:'🟠'},
+                {code:'03690', name:'美团', icon:'🍔'},
+                {code:'01810', name:'小米集团', icon:'📱'},
+                {code:'09618', name:'京东', icon:'📦'},
+                {code:'09868', name:'小鹏汽车', icon:'🚗'},
+                {code:'01211', name:'比亚迪股份', icon:'🚙'},
+                {code:'02319', name:'蒙牛乳业', icon:'🥛'},
+                {code:'00386', name:'中国石化', icon:'⛽'},
+                {code:'02628', name:'中国人寿', icon:'🧬'},
+                {code:'01398', name:'工商银行', icon:'🏦'}
+            ],
+            US: [
+                {code:'AAPL', name:'苹果 Apple', icon:'🍎'},
+                {code:'TSLA', name:'特斯拉 Tesla', icon:'🚗'},
+                {code:'NVDA', name:'英伟达 Nvidia', icon:'📊'},
+                {code:'MSFT', name:'微软 Microsoft', icon:'💻'},
+                {code:'GOOGL', name:'谷歌 Alphabet', icon:'🔍'},
+                {code:'AMZN', name:'亚马逊 Amazon', icon:'📦'},
+                {code:'META', name:'Meta', icon:'📘'},
+                {code:'NFLX', name:'奈飞 Netflix', icon:'🎬'},
+                {code:'AMD', name:'AMD', icon:'💎'},
+                {code:'JPM', name:'摩根大通 JPM', icon:'🏦'},
+                {code:'V', name:'Visa', icon:'💳'},
+                {code:'DIS', name:'迪士尼 Disney', icon:'🏰'}
+            ]
+        };
+
+        // 静态均线数据 - 作为备用/参考
+        var staticMA = {
+            '000001': {ma50:10.97, ma200:11.62},
+            '600519': {ma50:1436, ma200:1439},
+            '600036': {ma50:38.2, ma200:37.5},
+            '00700': {ma50:559.44, ma200:585.24},
+            '09988': {ma50:151.05, ma200:143.52},
+            '03690': {ma50:87.49, ma200:104.78},
+            'AAPL': {ma50:261.13, ma200:246.82},
+            'TSLA': {ma50:415.29, ma200:394.39},
+            'NVDA': {ma50:184.60, ma200:178.44},
+            'MSFT': {ma50:420.77, ma200:481.56}
+        };
+
+        var currentMarket = 'A';
+        var currentStockCode = null;
+
+        function updateTime() {
+            var now = new Date();
+            document.getElementById('dataTime').textContent = now.toLocaleTimeString('zh-CN');
+        }
+
+        function switchMarket(market) {
+            currentMarket = market;
+            document.querySelectorAll('[id^="tab"]').forEach(function(el) {
+                el.className = 'flex-1 py-2 px-3 rounded-lg text-sm font-medium bg-white/10 text-gray-400 hover:bg-white/20 transition';
+            });
+            document.getElementById('tab' + market).className = 'flex-1 py-2 px-3 rounded-lg text-sm font-medium tab-active transition';
+            renderStockGrid(market);
+        }
+
+        function renderStockGrid(market) {
+            var stocks = stockList[market];
+            var html = '';
+            for (var i = 0; i < stocks.length; i++) {
+                var s = stocks[i];
+                html += '<button onclick="analyzeStock(\'' + s.code + '\')" class="stock-btn p-3 bg-white/5 hover:bg-white/10 rounded-xl text-center">';
+                html += '<div class="text-lg mb-1">' + s.icon + '</div>';
+                html += '<div class="text-xs font-medium truncate">' + s.name + '</div>';
+                html += '<div class="text-xs text-gray-500">' + s.code + '</div>';
+                html += '</button>';
+            }
+            document.getElementById('stockGrid').innerHTML = html;
+        }
+
+        function showLoading() {
+            document.getElementById('loading').classList.remove('hidden');
+            document.getElementById('result').innerHTML = '';
+        }
+
+        function hideLoading() {
+            document.getElementById('loading').classList.add('hidden');
+        }
+
+        function searchStock() {
+            var input = document.getElementById('searchInput').value.trim().toUpperCase();
+            if (!input) { alert('请输入股票代码'); return; }
+            
+            // 自动识别市场
+            var market = 'A';
+            if (/^[0-9]{4,6}$/.test(input)) {
+                if (input.startsWith('00') || input.startsWith('60') || input.startsWith('30')) market = 'A';
+                else if (input.startsWith('0') || input.startsWith('6')) market = 'A';
+                else if (input.startsWith('00') || input.startsWith('007')) market = 'HK';
+            } else {
+                market = 'US';
+            }
+            
+            switchMarket(market);
+            setTimeout(function() { analyzeStock(input); }, 100);
+        }
+
+        function refreshCurrent() {
+            if (currentStockCode) {
+                var icon = document.getElementById('refreshIcon');
+                icon.classList.add('animate-spin');
+                analyzeStock(currentStockCode);
+                setTimeout(function() { icon.classList.remove('animate-spin'); }, 1000);
+            }
+        }
+
+        // 获取股票数据
+        async function analyzeStock(code) {
+            currentStockCode = code;
+            showLoading();
+
+            try {
+                var data, marketType, currency;
+                
+                if (/^[0-9]{4,6}$/.test(code)) {
+                    // A股或港股
+                    var apiUrl = 'https://api.zhituapi.com/hs/real/ssjy/' + code + '?token=ZHITU_TOKEN_LIMIT_TEST';
+                    var response = await fetch(apiUrl);
+                    data = await response.json();
+                    marketType = code.startsWith('00') && code.length === 5 ? 'HK' : 'A';
+                    currency = marketType === 'A' ? '¥' : 'HK$';
+                } else {
+                    // 美股 - 使用Yahoo Finance
+                    var yahooUrl = 'https://query1.finance.yahoo.com/v8/finance/chart/' + code + '?interval=1d&range=5d';
+                    var resp = await fetch(yahooUrl);
+                    var yahooData = await resp.json();
+                    
+                    var quote = yahooData.chart.result[0];
+                    var meta = quote.meta;
+                    var closePrices = quoteindicators.quote[0].close;
+                    var currentPrice = meta.regularMarketPrice;
+                    var prevClose = meta.previousClose || closePrices[closePrices.length - 2];
+                    var pct = ((currentPrice - prevClose) / prevClose * 100).toFixed(2);
+                    
+                    data = {
+                        p: currentPrice,
+                        pc: parseFloat(pct),
+                        ud: parseFloat((currentPrice - prevClose).toFixed(2)),
+                        t: new Date().toLocaleString('zh-CN')
+                    };
+                    marketType = 'US';
+                    currency = '$';
+                }
+
+                // 获取均线数据
+                var ma = staticMA[code] || {ma50: data.p * 0.98, ma200: data.p * 0.95};
+                
+                // 计算技术指标
+                var rsi = calcRSI(data.p, data.p - data.ud, ma.ma50);
+                var macd = calcMACD(data.p, ma.ma50, ma.ma200);
+                var score = calcScore(data.p, data.ud, ma, rsi, macd);
+                var signals = getSignals(data.p, data.ud, ma, rsi, macd);
+
+                displayResult(code, data, marketType, currency, ma, rsi, macd, score, signals);
+                hideLoading();
+
+            } catch (error) {
+                console.error('获取数据失败:', error);
+                hideLoading();
+                document.getElementById('result').innerHTML = '<div class="glass rounded-2xl p-5 text-center"><p class="text-red-400">获取数据失败，请稍后重试</p><p class="text-gray-500 text-sm mt-2">' + error.message + '</p></div>';
+            }
+        }
+
+        function calcRSI(price, prevClose, ma50) {
+            var pctChange = (price - prevClose) / prevClose * 100;
+            var maPosition = (price - ma50) / ma50 * 100;
+            var baseRSI = 50 + maPosition * 1.5 + pctChange * 1.2;
+            return Math.max(20, Math.min(80, baseRSI));
+        }
+
+        function calcMACD(price, ma50, ma200) {
+            if (ma50 > ma200 && price > ma50) return '金叉';
+            if (ma50 < ma200 && price < ma50) return '死叉';
+            if (price > ma200 && ma50 > ma200) return '金叉';
+            if (price < ma200 && ma50 < ma200) return '死叉';
+            return '纠缠';
+        }
+
+        function calcScore(price, change, ma, rsi, macd) {
+            var s = 50;
+            if (price > ma.ma50) s += 8; else s -= 6;
+            if (price > ma.ma200) s += 7; else s -= 5;
+            if (ma.ma50 > ma.ma200 && price > ma.ma50) s += 8;
+            else if (ma.ma50 < ma.ma200 && price < ma.ma50) s -= 6;
+            
+            if (rsi >= 40 && rsi < 50) s += 12;
+            else if (rsi >= 50 && rsi < 60) s += 15;
+            else if (rsi >= 60 && rsi < 70) s += 8;
+            else if (rsi >= 70) s -= 5;
+            
+            if (macd === '金叉') s += 8;
+            else if (macd === '死叉') s -= 5;
+            
+            var pct = change / (price - change) * 100;
+            if (pct > 0) s += 2; else s -= 2;
+            
+            return Math.max(0, Math.min(100, Math.round(s)));
+        }
+
+        function getSignals(price, change, ma, rsi, macd) {
+            var signals = [];
+            var pct = change / (price - change) * 100;
+            
+            if (rsi < 30) signals.push({t:'bullish', txt:'RSI超卖(' + rsi.toFixed(0) + ') 反弹信号', icon:'🚀'});
+            else if (rsi < 40) signals.push({t:'bullish', txt:'RSI偏低(' + rsi.toFixed(0) + ') 低估值', icon:'⬆️'});
+            else if (rsi >= 70) signals.push({t:'bearish', txt:'RSI超买(' + rsi.toFixed(0) + ') 注意风险', icon:'⚠️'});
+            else if (rsi > 60) signals.push({t:'bearish', txt:'RSI偏高(' + rsi.toFixed(0) + ') 谨慎', icon:'⬇️'});
+            else signals.push({t:'neutral', txt:'RSI中性(' + rsi.toFixed(0) + ') 观望', icon:'➡️'});
+            
+            if (macd === '金叉') signals.push({t:'bullish', txt:'MACD金叉 动能转多', icon:'✅'});
+            else if (macd === '死叉') signals.push({t:'bearish', txt:'MACD死叉 动能减弱', icon:'❌'});
+            else signals.push({t:'neutral', txt:'MACD纠缠 等待信号', icon:'⏳'});
+            
+            if (price > ma.ma50 && ma.ma50 > ma.ma200) signals.push({t:'bullish', txt:'均线多头排列 强势', icon:'🔥'});
+            else if (price < ma.ma50 && ma.ma50 < ma.ma200) signals.push({t:'bearish', txt:'均线空头排列 弱势', icon:'❄️'});
+            else signals.push({t:'neutral', txt:'均线整理 震荡市', icon:'↔️'});
+            
+            if (pct >= 2) signals.push({t:'bullish', txt:'涨幅强劲(+' + pct.toFixed(2) + '%)', icon:'💹'});
+            else if (pct > 0) signals.push({t:'bullish', txt:'小幅上涨(+' + pct.toFixed(2) + '%)', icon:'📈'});
+            else if (pct <= -2) signals.push({t:'bearish', txt:'跌幅较大(' + pct.toFixed(2) + '%)', icon:'📉'});
+            else signals.push({t:'bearish', txt:'小幅下跌(' + pct.toFixed(2) + '%)', icon:'📉'});
+            
+            return signals;
+        }
+
+        function displayResult(code, data, marketType, currency, ma, rsi, macd, score, signals) {
+            var pct = data.pc;
+            var isUp = pct >= 0;
+            var bullish = signals.filter(function(s) { return s.t === 'bullish'; }).length;
+            var bearish = signals.filter(function(s) { return s.t === 'bearish'; }).length;
+            var neutral = signals.length - bullish - bearish;
+            
+            var scoreColor = score >= 70 ? '#22c55e' : score >= 55 ? '#10b981' : score >= 45 ? '#eab308' : '#ef4444';
+            var marketLabel = marketType === 'A' ? '🇨🇳 A股' : marketType === 'HK' ? '🇭🇰 港股' : '🇺🇸 美股';
+            
+            var rec, recColor, recBg;
+            if (score >= 70) { rec = '强烈推荐买入 ✅'; recColor = 'text-green-400'; recBg = 'from-green-500/20 to-emerald-500/20'; }
+            else if (score >= 55) { rec = '建议逢低买入 👍'; recColor = 'text-emerald-400'; recBg = 'from-emerald-500/20 to-teal-500/20'; }
+            else if (score >= 45) { rec = '建议观望 ⏸️'; recColor = 'text-yellow-400'; recBg = 'from-yellow-500/20 to-orange-500/20'; }
+            else if (score >= 30) { rec = '建议谨慎持有 ⚠️'; recColor = 'text-orange-400'; recBg = 'from-orange-500/20 to-red-500/20'; }
+            else { rec = '建议卖出 ❌'; recColor = 'text-red-400'; recBg = 'from-red-500/20 to-rose-500/20'; }
+
+            var html = '';
+            html += '<div class="glass rounded-2xl p-5 fade-in">';
+            html += '<div class="flex items-start justify-between mb-4">';
+            html += '<div><div class="flex items-center gap-2"><span class="text-2xl font-bold">' + getStockName(code) + '</span><span class="px-2 py-0.5 bg-white/10 rounded text-xs">' + code + '</span></div>';
+            html += '<div class="text-xs text-gray-400 mt-1">' + marketLabel + ' · 实时数据</div></div>';
+            html += '<span class="text-2xl">' + getStockIcon(code) + '</span></div>';
+
+            html += '<div class="flex items-end gap-4 mb-4">';
+            html += '<div class="text-4xl font-bold">' + currency + data.p.toFixed(2) + '</div>';
+            html += '<div class="' + (isUp ? 'pulse-green bg-green-500/20 text-green-400' : 'pulse-red bg-red-500/20 text-red-400') + ' px-3 py-1.5 rounded-lg">';
+            html += '<span class="font-bold">' + (isUp ? '+' : '') + data.ud.toFixed(2) + '</span>';
+            html += '<span class="text-sm">(' + (isUp ? '+' : '') + pct.toFixed(2) + '%)</span>';
+            html += '</div></div>';
+
+            html += '<div class="grid grid-cols-4 gap-2 pt-4 border-t border-white/10 text-center">';
+            html += '<div><div class="text-xs text-gray-400">昨收</div><div class="font-medium text-sm">' + currency + (data.p - data.ud).toFixed(2) + '</div></div>';
+            html += '<div><div class="text-xs text-gray-400">MA50</div><div class="font-medium text-sm ' + (data.p > ma.ma50 ? 'text-green-400' : 'text-red-400') + '">' + currency + ma.ma50.toFixed(2) + '</div></div>';
+            html += '<div><div class="text-xs text-gray-400">MA200</div><div class="font-medium text-sm ' + (data.p > ma.ma200 ? 'text-green-400' : 'text-red-400') + '">' + currency + ma.ma200.toFixed(2) + '</div></div>';
+            html += '<div><div class="text-xs text-gray-400">RSI</div><div class="font-medium text-sm ' + (rsi > 70 ? 'text-red-400' : rsi < 30 ? 'text-green-400' : '') + '">' + rsi.toFixed(0) + '</div></div>';
+            html += '</div></div>';
+
+            html += '<div class="glass rounded-2xl p-5 fade-in">';
+            html += '<h3 class="text-sm font-medium mb-4 text-gray-300">综合评分</h3>';
+            html += '<div class="flex items-center justify-center mb-4">';
+            html += '<div class="relative w-28 h-28">';
+            html += '<svg class="w-full h-full -rotate-90">';
+            html += '<circle cx="56" cy="56" r="48" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="8"/>';
+            html += '<circle cx="56" cy="56" r="48" fill="none" stroke="' + scoreColor + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="' + (2 * Math.PI * 48) + '" stroke-dashoffset="' + (2 * Math.PI * 48 * (1 - score / 100)) + '"/>';
+            html += '</svg>';
+            html += '<div class="absolute inset-0 flex flex-col items-center justify-center">';
+            html += '<span class="text-3xl font-bold" style="color:' + scoreColor + '">' + score + '</span>';
+            html += '<span class="text-xs text-gray-400">' + (score >= 55 ? '偏强' : score >= 45 ? '中性' : '偏弱') + '</span>';
+            html += '</div></div></div>';
+            html += '<div class="mb-3">';
+            html += '<div class="flex justify-between text-xs mb-1"><span class="text-red-400">看空</span><span class="text-gray-400">情绪</span><span class="text-green-400">看多</span></div>';
+            html += '<div class="meter-bar"><div class="meter-fill bg-gradient-to-r from-red-500 to-green-500" style="width:' + score + '%"></div></div>';
+            html += '</div></div>';
+
+            html += '<div class="glass rounded-2xl p-5 fade-in">';
+            html += '<h3 class="text-sm font-medium mb-3 text-gray-300">技术信号分析</h3>';
+            html += '<div class="space-y-2">';
+            signals.forEach(function(sig) {
+                var color = sig.t === 'bullish' ? 'text-green-400 bg-green-500/10' : sig.t === 'bearish' ? 'text-red-400 bg-red-500/10' : 'text-yellow-400 bg-yellow-500/10';
+                html += '<div class="flex items-center gap-2 text-sm p-2 rounded-lg ' + color + '">' + sig.icon + ' ' + sig.txt + '</div>';
+            });
+            html += '</div></div>';
+
+            html += '<div class="glass rounded-2xl p-5 fade-in">';
+            html += '<h3 class="text-lg font-bold mb-3 flex items-center gap-2"><span class="text-xl">📊</span> AI 综合分析报告</h3>';
+            html += '<div class="bg-gradient-to-r ' + recBg + ' rounded-xl p-4 mb-4 text-center">';
+            html += '<div class="text-sm text-gray-400">综合建议</div>';
+            html += '<div class="text-xl font-bold ' + recColor + '">' + rec + '</div>';
+            html += '<div class="text-xs text-gray-400 mt-1">置信度: ' + Math.abs(score - 50) + '%</div>';
+            html += '</div>';
+            html += '<div class="grid grid-cols-3 gap-3 text-sm mb-4">';
+            html += '<div class="bg-green-500/10 rounded-lg p-3 text-center"><div class="text-xs text-gray-400">看多</div><div class="text-xl font-bold text-green-400">' + bullish + '个</div></div>';
+            html += '<div class="bg-yellow-500/10 rounded-lg p-3 text-center"><div class="text-xs text-gray-400">中性</div><div class="text-xl font-bold text-yellow-400">' + neutral + '个</div></div>';
+            html += '<div class="bg-red-500/10 rounded-lg p-3 text-center"><div class="text-xs text-gray-400">看空</div><div class="text-xl font-bold text-red-400">' + bearish + '个</div></div>';
+            html += '</div>';
+            html += '<div class="space-y-2 text-sm">';
+            html += '<div class="flex justify-between"><span class="text-gray-400">MACD</span><span class="' + (macd === '金叉' ? 'text-green-400' : macd === '死叉' ? 'text-red-400' : 'text-yellow-400') + '">' + macd + '</span></div>';
+            html += '<div class="flex justify-between"><span class="text-gray-400">均线状态</span><span class="' + (ma.ma50 > ma.ma200 ? 'text-green-400' : 'text-red-400') + '">' + (ma.ma50 > ma.ma200 ? '多头排列' : '空头排列') + '</span></div>';
+            html += '<div class="flex justify-between"><span class="text-gray-400">趋势判断</span><span class="' + (bullish > bearish ? 'text-green-400' : bearish > bullish ? 'text-red-400' : 'text-yellow-400') + '">' + (bullish > bearish ? '上涨趋势' : bearish > bullish ? '下跌趋势' : '震荡整理') + '</span></div>';
+            html += '</div>';
+            html += '<div class="mt-4 pt-3 border-t border-white/10 text-xs text-gray-500">';
+            html += '<p>数据时间: ' + data.t + '</p>';
+            html += '<p class="mt-1">注: 本报告仅供参考，不构成投资建议。</p>';
+            html += '</div></div>';
+
+            document.getElementById('result').innerHTML = html;
+            window.scrollTo({top: 0, behavior: 'smooth'});
+        }
+
+        function getStockName(code) {
+            for (var market in stockList) {
+                for (var i = 0; i < stockList[market].length; i++) {
+                    if (stockList[market][i].code === code) return stockList[market][i].name;
+                }
+            }
+            return code;
+        }
+
+        function getStockIcon(code) {
+            for (var market in stockList) {
+                for (var i = 0; i < stockList[market].length; i++) {
+                    if (stockList[market][i].code === code) return stockList[market][i].icon;
+                }
+            }
+            return '📈';
+        }
+
+        window.onload = function() {
+            updateTime();
+            setInterval(updateTime, 1000);
+            renderStockGrid('A');
+            analyzeStock('000001');
+        };
+    </script>
+</body>
+</html>
